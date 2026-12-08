@@ -1,0 +1,113 @@
+//@version=6
+// Seller Zone Strategy (rebuild) — short-premium backtest on an OPTION chart (e.g. NSE:NIFTY261215C25900, 1-minute, regular candles).
+// Seller Zone = session VWAP of hlc3 + 3 standard deviations (exact copy of the paid line).
+// Entry (sell): the premium touches the Seller Zone and a candle then closes back below it (rejection).
+// Stop: a candle closes back above the Seller Zone (optional hard cap at a % loss as well).
+// Target: the session VWAP (default), or a % of the sale price, or a fixed number of points.
+// One trade per day by default, no entries in the first N minutes or after a cut-off, intraday square-off.
+// Not simulated: the OTM hedge leg. Treat results as naked-short numbers.
+// This file uses normal indentation: paste it from a laptop, not a phone.
+strategy("Seller Zone Strategy (rebuild)", shorttitle = "SZ-SELL", overlay = true, initial_capital = 2000000, default_qty_type = strategy.fixed, default_qty_value = 1, commission_type = strategy.commission.cash_per_order, commission_value = 40, slippage = 1, process_orders_on_close = true, pyramiding = 0, margin_long = 100, margin_short = 15, max_bars_back = 500)
+
+// ───────── Inputs ─────────
+grpB = "Backtest"
+fromDate = input.time(timestamp("2022-11-01 00:00 +0530"), "From", group = grpB)
+toDate = input.time(timestamp("2030-12-31 00:00 +0530"), "To", group = grpB)
+lots = input.int(1, "Lots per trade (TradingView counts 1 contract = 1 lot on NSE)", minval = 1, group = grpB)
+grpZ = "Seller Zone"
+mult = input.float(3.0, "Standard-deviation multiplier", minval = 0.1, step = 0.5, group = grpZ)
+touchBars = input.int(5, "Entry: zone must have been touched within the last N bars", minval = 1, group = grpZ)
+entryBuf = input.float(0, "Entry: close must be this many points below the zone", minval = 0, step = 0.5, group = grpZ)
+grpX = "Exits"
+stopOnZone = input.bool(true, "Stop: close back above the Seller Zone", group = grpX)
+stopPct = input.float(0, "Hard stop: premium rises this % above sale price (0 = off)", minval = 0, step = 5, group = grpX)
+targetMode = input.string("Session VWAP", "Target", options = ["Session VWAP", "Percent of sale price", "Points"], group = grpX)
+targetPct = input.float(50, "Target %, when Target = Percent", minval = 1, step = 5, group = grpX)
+targetPts = input.float(40, "Target points, when Target = Points", minval = 0.5, step = 5, group = grpX)
+grpS = "Session filter (IST)"
+maxPerDay = input.int(1, "Max trades per day", minval = 1, group = grpS)
+skipOpenMin = input.int(15, "No entries in the first N minutes", minval = 0, group = grpS)
+noEntryAfterHHMM = input.int(1430, "No new entries after (HHMM)", minval = 0, maxval = 2359, group = grpS)
+squareOffHHMM = input.int(1515, "Square-off time (HHMM)", minval = 0, maxval = 2359, group = grpS)
+skipExpiryDay = input.bool(false, "Skip expiry day", group = grpS)
+onlyExpiryDay = input.bool(false, "Trade only on expiry day", group = grpS)
+
+// ───────── Zone ─────────
+TZ = "Asia/Kolkata"
+newDay = timeframe.change("1D")
+[vw, zone, lower] = ta.vwap(hlc3, newDay, mult)
+
+// ───────── Symbol / expiry day ─────────
+tkRaw = str.upper(syminfo.ticker)
+optMatchRaw = str.match(tkRaw, "\\d{6}[CP]\\d+$")
+optPart = na(optMatchRaw) ? "" : optMatchRaw
+isOpt = str.length(optPart) > 7
+optExp = isOpt ? str.substring(optPart, 0, 6) : ""
+todayTxt = str.tostring(year(time, TZ) % 100, "00") + str.tostring(month(time, TZ), "00") + str.tostring(dayofmonth(time, TZ), "00")
+isExpiryDay = isOpt and todayTxt == optExp
+
+// ───────── Timing ─────────
+var int sessStart = na
+sessStart := newDay ? time : sessStart
+minsIn = na(sessStart) ? 999 : (time - sessStart) / 60000
+hhmm = hour(time, TZ) * 100 + minute(time, TZ)
+afterSquareOff = hhmm >= squareOffHHMM
+dayOk = (not skipExpiryDay or not isExpiryDay) and (not onlyExpiryDay or isExpiryDay)
+inRange = time >= fromDate and time <= toDate
+var int tradesToday = 0
+tradesToday := newDay ? 0 : tradesToday
+canEnter = inRange and dayOk and minsIn >= skipOpenMin and hhmm < noEntryAfterHHMM and not afterSquareOff and barstate.isconfirmed and tradesToday < maxPerDay
+
+// ───────── Signal ─────────
+var int lastTouch = na
+lastTouch := newDay ? na : lastTouch
+lastTouch := high >= zone ? bar_index : lastTouch
+touchedRecently = not na(lastTouch) and bar_index - lastTouch <= touchBars
+rejection = close < zone - entryBuf and (high >= zone or (not na(close[1]) and close[1] >= zone[1]))
+sigSell = touchedRecently and rejection
+
+// ───────── Orders ─────────
+var float entryPx = na
+if canEnter and strategy.position_size == 0 and sigSell
+    entryPx := close
+    tradesToday += 1
+    strategy.entry("Sell", strategy.short, qty = lots)
+    if stopPct > 0
+        strategy.exit("Sell-cap", from_entry = "Sell", stop = close * (1 + stopPct / 100))
+targetHit = targetMode == "Session VWAP" ? close <= vw : targetMode == "Percent of sale price" ? close <= entryPx * (1 - targetPct / 100) : close <= entryPx - targetPts
+if strategy.position_size < 0 and targetHit
+    strategy.close("Sell", comment = "target")
+if strategy.position_size < 0 and stopOnZone and close > zone
+    strategy.close("Sell", comment = "zone stop")
+if afterSquareOff and strategy.position_size != 0
+    strategy.close_all(comment = "square-off")
+
+// ───────── Diagnostics ─────────
+var int nTouches = 0
+var int nSigs = 0
+nTouches += high >= zone and inRange ? 1 : 0
+nSigs += sigSell and inRange ? 1 : 0
+var table diag = table.new(position.top_right, 2, 7, border_width = 1)
+if barstate.islast
+    hb = color.new(#263238, 0)
+    table.cell(diag, 0, 0, "Seller Zone Strategy", text_color = color.white, bgcolor = hb, text_size = size.small)
+    table.cell(diag, 1, 0, isOpt ? "option chart" : "not an option chart", text_color = color.white, bgcolor = hb, text_size = size.small)
+    table.cell(diag, 0, 1, "Point value / lot", text_size = size.small)
+    table.cell(diag, 1, 1, str.tostring(syminfo.pointvalue) + " per point per contract", text_size = size.small)
+    table.cell(diag, 0, 2, "Zone touches", text_size = size.small)
+    table.cell(diag, 1, 2, str.tostring(nTouches), text_size = size.small)
+    table.cell(diag, 0, 3, "Rejection signals", text_size = size.small)
+    table.cell(diag, 1, 3, str.tostring(nSigs), text_size = size.small)
+    table.cell(diag, 0, 4, "Trades taken", text_size = size.small)
+    table.cell(diag, 1, 4, str.tostring(strategy.closedtrades + strategy.opentrades), text_size = size.small)
+    table.cell(diag, 0, 5, "Open trade", text_size = size.small)
+    table.cell(diag, 1, 5, strategy.position_size < 0 ? "sold @ " + str.tostring(entryPx, format.mintick) : "none", text_size = size.small)
+    table.cell(diag, 0, 6, "Rule", text_size = size.small)
+    table.cell(diag, 1, 6, "touch + close below zone → sell; stop close above zone" + (stopPct > 0 ? " or +" + str.tostring(stopPct, "#") + "%" : "") + "; target " + targetMode, text_size = size.small)
+
+// ───────── Drawing ─────────
+plot(zone, "Seller Zone", color = color.new(#e53935, 0), linewidth = 2)
+plot(vw, "Session VWAP", color = color.new(#1e88e5, 0), linewidth = 1)
+plot(targetMode == "Session VWAP" ? na : strategy.position_size < 0 ? (targetMode == "Percent of sale price" ? entryPx * (1 - targetPct / 100) : entryPx - targetPts) : na, "Target", color = color.new(#26a69a, 0), style = plot.style_linebr)
+plotshape(sigSell and canEnter and strategy.position_size == 0, "Sell signal", style = shape.triangledown, location = location.abovebar, color = color.new(#e53935, 0), size = size.tiny)
+bgcolor(strategy.position_size < 0 ? color.new(#e53935, 92) : na, title = "In trade")
