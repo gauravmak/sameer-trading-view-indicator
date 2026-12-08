@@ -1,0 +1,23 @@
+//@version=6
+// Seller Zone (rebuild) — session VWAP of hlc3 plus 3 standard deviations (the VWAP upper band, multiplier 3).
+// Resets at the start of each session. Matched the exported "Seller Zone" values to 0.00 on every full session (NIFTY CE and PE, Dec 2026).
+// Zero indented lines on purpose, so it survives pasting from a phone browser.
+indicator("Seller Zone (rebuild)", shorttitle = "SZ", overlay = true, scale = scale.right)
+mult = input.float(3.0, "Standard-deviation multiplier", minval = 0.1, step = 0.5)
+srcSel = input.string("hlc3", "Source", options = ["hlc3", "close", "hl2", "ohlc4"])
+showVwap = input.bool(false, "Show session VWAP")
+showLower = input.bool(false, "Show lower band (Buyer Zone)")
+showLabel = input.bool(true, "Label on last bar")
+src = srcSel == "close" ? close : srcSel == "hl2" ? hl2 : srcSel == "ohlc4" ? ohlc4 : hlc3
+newDay = timeframe.change("1D")
+[vw, upper, lower] = ta.vwap(src, newDay, mult)
+plot(upper, "Seller Zone", color = color.new(#e53935, 0), linewidth = 2)
+plot(showVwap ? vw : na, "Session VWAP", color = color.new(#1e88e5, 0), linewidth = 1)
+plot(showLower ? lower : na, "Buyer Zone (lower band)", color = color.new(#43a047, 0), linewidth = 2)
+var label lb = label.new(bar_index, close, "", style = label.style_label_left, textcolor = color.white, color = color.new(#e53935, 0), size = size.small)
+label.set_xy(lb, bar_index, upper)
+label.set_text(lb, showLabel ? "Seller Zone " + str.tostring(upper, format.mintick) + (close > upper ? "\nprice ABOVE zone" : "\nprice below zone") : "")
+label.set_color(lb, showLabel ? color.new(#e53935, 0) : color.new(#000000, 100))
+label.set_textcolor(lb, showLabel ? color.white : color.new(#000000, 100))
+alertcondition(ta.crossover(close, upper), "SZ: close crossed above Seller Zone", "Seller Zone {{ticker}} {{interval}}: close crossed ABOVE the zone")
+alertcondition(ta.crossunder(close, upper), "SZ: close crossed below Seller Zone", "Seller Zone {{ticker}} {{interval}}: close crossed BELOW the zone")
