@@ -8,6 +8,7 @@
 //                                  Fitted to the paid indicator's exported CE and PE values with volume (EVWMA 62 of hlc3, ATR 14, factor 2.0).
 //   Running Trend - Pullback Zone = fast EMA running line, with the pullback wedge filled between the Main Trend line
 //                                  and that running line (green while bullish / pink while bearish)
+//   Seller Zone                  = session VWAP of hlc3 + 3 standard deviations (red), exact copy of the paid line
 //   Today's High/Low lines (optional), background colour
 // Extra: finds the opposite leg (same strike & expiry, CE<->PE) and shows the combined CE/PE state with futures OI.
 // Zero indented lines on purpose, so it survives pasting from a phone browser.
@@ -27,7 +28,7 @@ showPair = input.bool(false, "Extra: second EMA with small cloud (not in the ori
 runSlow = input.int(21, "Extra: second EMA length", minval = 1, group = grpM)
 showPZ = input.bool(false, "Pullback Zone (Less Accurate) background", group = grpM, tooltip = "Background tint: pink while price is below the running line in a bearish Main Trend, green while above it in a bullish one.")
 showHL = input.bool(false, "Today's High/Low lines", group = grpM)
-showSZ = input.bool(false, "Seller Zone (session VWAP + 3σ, red)", group = grpM)
+showSZ = input.bool(true, "Seller Zone (session VWAP + 3σ, red)", group = grpM)
 szMult = input.float(3.0, "Seller Zone multiplier", minval = 0.1, step = 0.5, group = grpM)
 zoneRef = input.string("Institutional VWAP", "Above/below zone is judged against", options = ["Institutional VWAP", "Main Trend", "Running Trend cloud"], group = grpM)
 grpP = "Opposite leg"
@@ -183,7 +184,7 @@ hb = showTable ? hdrBg : hide
 tc = showTable ? txtC : hide
 thisName = isOpt ? (thisIsCE ? "CE (this chart)" : "PE (this chart)") : "This chart"
 partnerName = isOpt ? (thisIsCE ? "PE (other leg)" : "CE (other leg)") : "Other leg"
-table.cell(dash, 0, 0, showTable ? "Option Pulse Pro v2.1" : "", text_color = tc, bgcolor = hb, text_size = size.small)
+table.cell(dash, 0, 0, showTable ? "Option Pulse Pro v2.2" : "", text_color = tc, bgcolor = hb, text_size = size.small)
 table.cell(dash, 1, 0, showTable ? thisName : "", text_color = tc, bgcolor = hb, text_size = size.small)
 table.cell(dash, 2, 0, showTable ? partnerName : "", text_color = tc, bgcolor = hb, text_size = size.small)
 table.cell(dash, 0, 1, showTable ? "Symbol" : "", text_color = tc, bgcolor = cb, text_size = size.small)
