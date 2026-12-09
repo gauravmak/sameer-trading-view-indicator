@@ -52,6 +52,17 @@ Pine gets OI through a synthetic `<symbol>_OI` series. Tested 9 Nov 2026: availa
 
 Both scripts expose alert conditions (Long setup, Short setup, Premium decay, Any state change; the overlay also has Main Trend turned bullish/bearish). Create them from the chart's Alert dialog by choosing the indicator as the condition.
 
+## Python engine (for your own app, Dhan / Kite / any data feed)
+
+Kite and Dhan do not accept custom Pine scripts, so `python/` holds the same maths as the overlay for running on broker data:
+
+- `python/opp_engine.py` — `compute_lines(df)` turns 1-minute candles (time, open, high, low, close, volume) into every line: monthly VWAP, Seller/Buyer zones, Main Trend with direction, running line. `pair_state(ce, pe, fut)` gives the CE/PE table state; `itm_pair(open)` gives the daily strikes.
+- `python/validate_against_exports.py` — checks the engine against TradingView exports of the paid indicator. Result: Institutional line and Seller Zone match to 0.0000 on every full session; Main Trend mean error about 2 points.
+- `python/run_pair.py` — runs a CE and a PE CSV and prints the table.
+- `python/dhan_fetch.py` — template for pulling 1-minute candles from Dhan API v2 (untested here, no credentials).
+
+Needs Python 3.10+ with pandas, numpy and requests.
+
 ## Backtesting
 
 1. Pine Editor → paste `option_pulse_strategy.pine` → Add to chart → open the **Strategy Tester** tab at the bottom.
